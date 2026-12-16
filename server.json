@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "dev.kloakd/mcp",
+  "title": "Kloakd",
+  "description": "Fetch, extract and crawl websites, including bot-protected ones, from any AI agent.",
+  "websiteUrl": "https://kloakd.dev/docs/mcp",
+  "repository": { "url": "https://github.com/kloakd-dev/kloakd-mcp", "source": "github" },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "kloakd-mcp",
+      "version": "0.1.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        { "name": "KLOAKD_API_KEY", "description": "Your Kloakd API key (app.kloakd.dev, Settings > API keys)", "isRequired": true, "isSecret": true }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.kloakd.dev/mcp",
+      "headers": [
+        { "name": "Authorization", "description": "Bearer followed by your Kloakd API key", "isRequired": true, "isSecret": true }
+      ]
+    }
+  ]
+}

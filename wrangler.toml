@@ -1,0 +1,17 @@
+name = "kloakd-mcp"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+routes = [
+  { pattern = "mcp.kloakd.dev", custom_domain = true }
+]
+
+[vars]
+KLOAKD_API_URL = "https://api.kloakd.dev"
+PUBLIC_URL = "https://mcp.kloakd.dev"
+OAUTH_ENABLED = "false"
+
+[observability]
+enabled = true

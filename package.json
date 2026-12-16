@@ -1,0 +1,37 @@
+{
+  "name": "kloakd-mcp",
+  "version": "0.1.0",
+  "description": "Official Kloakd MCP server: fetch, extract and crawl bot-protected websites from any AI agent.",
+  "mcpName": "dev.kloakd/mcp",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "kloakd-mcp": "dist/stdio.js" },
+  "main": "./dist/server.js",
+  "types": "./dist/server.d.ts",
+  "exports": { ".": { "types": "./dist/server.d.ts", "import": "./dist/server.js" } },
+  "files": ["dist/server.js", "dist/server.d.ts", "dist/format.js", "dist/format.d.ts", "dist/stdio.js", "dist/stdio.d.ts", "README.md", "LICENSE"],
+  "engines": { "node": ">=18" },
+  "repository": { "type": "git", "url": "git+https://github.com/kloakd-dev/kloakd-mcp.git" },
+  "homepage": "https://kloakd.dev/docs/mcp",
+  "keywords": ["mcp", "model-context-protocol", "kloakd", "web-scraping", "crawler", "anti-bot", "claude", "cursor"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json",
+    "test": "vitest run",
+    "inspect": "npx @modelcontextprotocol/inspector node dist/stdio.js",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "kloakd-sdk": "0.8.1",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.0.0"
+  }
+}
