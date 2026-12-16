@@ -65,7 +65,7 @@ describe('hosted worker', () => {
 
     const list = await worker.fetch(rpc('tools/list', {}, 2), env);
     const listBody = (await list.json()) as { result: { tools: { name: string }[] } };
-    expect(listBody.result.tools).toHaveLength(10);
+    expect(listBody.result.tools).toHaveLength(19);
     expect(api.calls[0]?.url).toBe('https://api.test/api/v1/auth/whoami');
     expect(api.calls[0]?.headers.get('X-Kloakd-Client')).toContain('(hosted)');
   });

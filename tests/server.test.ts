@@ -17,6 +17,15 @@ const EXPECTED_TOOLS = [
   'kloakd_crawl_pages',
   'kloakd_cancel_crawl',
   'kloakd_usage',
+  'kloakd_start_crawl_extract',
+  'kloakd_crawl_extract_status',
+  'kloakd_crawl_extract_results',
+  'kloakd_batch_extract',
+  'kloakd_batch_status',
+  'kloakd_cancel_job',
+  'kloakd_extract_html',
+  'kloakd_site_apis',
+  'kloakd_site_profile',
 ];
 
 async function connect(routes: Route[], usage?: Record<string, unknown>) {
@@ -34,7 +43,7 @@ const textOf = (r: { content: unknown }): string =>
   (r.content as { type: string; text: string }[]).map((c) => c.text).join('\n');
 
 describe('tool list', () => {
-  it('has the ten tools, each with a title and the annotations the directories require', async () => {
+  it('has every tool, each with a title and the annotations the directories require', async () => {
     const { client } = await connect([]);
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOLS].sort());
@@ -48,6 +57,9 @@ describe('tool list', () => {
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     expect(byName['kloakd_start_crawl']?.annotations?.readOnlyHint).toBe(false);
     expect(byName['kloakd_cancel_crawl']?.annotations?.destructiveHint).toBe(true);
+    expect(byName['kloakd_cancel_job']?.annotations?.destructiveHint).toBe(true);
+    expect(byName['kloakd_start_crawl_extract']?.annotations?.readOnlyHint).toBe(false);
+    expect(byName['kloakd_batch_extract']?.annotations?.readOnlyHint).toBe(false);
   });
 });
 
@@ -187,5 +199,111 @@ describe('kloakd_usage', () => {
     expect(t).toContain('Organisation: Test Org');
     expect(t).toContain('1.80 of 2.00 GB used, 0.20 GB left.');
     expect(t).toContain('90% used');
+  });
+});
+
+describe('crawl-and-extract tools', () => {
+  it('estimates a crawl-and-extract job when fields are given', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/webgrph/crawl-extract/estimate', body: { estimated_pages: 40, estimated_gb: 0.02 } },
+    ]);
+    await client.callTool({ name: 'kloakd_estimate_crawl', arguments: { url: 'https://a.test/', fields: ['name', 'price'] } });
+    const call = api.calls.find((c) => c.url.includes('/webgrph/crawl-extract/estimate'));
+    expect((call?.body as Record<string, unknown>)['extract']).toBeTruthy();
+    expect(api.calls.some((c) => c.method === 'POST' && c.url.endsWith('/webgrph/crawl/estimate'))).toBe(false);
+  });
+
+  it('starts a job with fields, selectors and a data cap', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/webgrph/crawl-extract', body: { job_id: 'j-1', crawl_id: 'c-1', status: 'queued', limits: {} } },
+    ]);
+    const r = await client.callTool({
+      name: 'kloakd_start_crawl_extract',
+      arguments: { url: 'https://a.test/', fields: ['name'], selectors: { price: '.p' }, item_selector: '.card', max_data_mb: 50 },
+    });
+    expect(textOf(r)).toContain('job started: j-1');
+    const body = api.calls.find((c) => c.method === 'POST' && c.url.endsWith('/webgrph/crawl-extract'))?.body as Record<string, unknown>;
+    expect(body['max_data_mb']).toBe(50);
+    expect(JSON.stringify(body['extract'])).toContain('.card');
+    expect(JSON.stringify(body['extract'])).toContain('.p');
+  });
+
+  it('returns records marked as web content, without a usage call', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'GET',
+        path: '/webgrph/crawl-extract/j-1/results',
+        body: { job_id: 'j-1', status: 'completed', total: 1, count: 1, rows: [{ page_url: 'https://a.test/p', row_kind: 'item', item_index: 0, data: { name: 'Lamp' } }], next_cursor: null },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_crawl_extract_results', arguments: { job_id: 'j-1' } });
+    const t = textOf(r);
+    expect(t).toContain('<web_content');
+    expect(t).toContain('"name": "Lamp"');
+    expect(api.calls.some((c) => c.url.includes('/activity/usage'))).toBe(false);
+  });
+});
+
+describe('batch tools', () => {
+  it('starts a batch with fields and selectors', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/batch-jobs', body: { id: 'b-1', name: 'batch', status: 'pending', total_items: 2, completed_items: 0, created_at: '' } },
+    ]);
+    const r = await client.callTool({
+      name: 'kloakd_batch_extract',
+      arguments: { urls: ['https://a.test/1', 'https://a.test/2'], fields: ['title'], selectors: { title: 'h1' } },
+    });
+    expect(textOf(r)).toContain('Batch started: b-1 (2 URLs');
+    const body = api.calls.find((c) => c.method === 'POST' && c.url.endsWith('/batch-jobs'))?.body as Record<string, unknown>;
+    expect(body['fields']).toEqual(['title']);
+    expect(body['extraction_config']).toEqual({ selectors: { title: 'h1' } });
+  });
+
+  it('cancels a batch through kloakd_cancel_job', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/batch-jobs/b-1/cancel', body: { id: 'b-1', status: 'cancelled', total_items: 2, completed_items: 1 } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_cancel_job', arguments: { kind: 'batch', id: 'b-1' } });
+    expect(textOf(r)).toContain('cancelled');
+    expect(api.calls.some((c) => c.url.endsWith('/batch-jobs/b-1/cancel'))).toBe(true);
+  });
+});
+
+describe('kloakd_extract_html', () => {
+  it('sends the HTML, not a URL to fetch', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/kolektr/extract/html', body: { success: true, url: 'https://a.test/', method: 'schema', records: [{ title: 'Hi' }], total_records: 1 } },
+    ]);
+    const r = await client.callTool({
+      name: 'kloakd_extract_html',
+      arguments: { html: '<h1>Hi</h1>', url: 'https://a.test/', selectors: { title: 'h1' } },
+    });
+    expect(textOf(r)).toContain('"title": "Hi"');
+    const body = api.calls.find((c) => c.url.includes('/kolektr/extract/html'))?.body as Record<string, unknown>;
+    expect(body['html']).toBe('<h1>Hi</h1>');
+    expect(api.calls.some((c) => c.url.includes('/evadr/fetch'))).toBe(false);
+  });
+});
+
+describe('site tools', () => {
+  it('kloakd_site_profile calls the Evadr profile', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: '/evadr/profile', body: { protection: { vendors: ['cloudflare'] } } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_site_profile', arguments: { url: 'https://a.test/' } });
+    expect(textOf(r)).toContain('cloudflare');
+    expect(api.calls.some((c) => c.url.includes('/evadr/profile'))).toBe(true);
+  });
+
+  it('kloakd_site_apis lists detected APIs, or reads one endpoint', async () => {
+    const { client, api } = await connect([
+      { method: 'GET', path: '/webgrph/detected-apis', body: { apis: [{ endpoint: 'https://a.test/api/items' }] } },
+      { method: 'GET', path: '/kolektr/api-data/', body: { records: [{ id: 1 }] } },
+    ]);
+    const list = await client.callTool({ name: 'kloakd_site_apis', arguments: { page_url: 'https://a.test/' } });
+    expect(textOf(list)).toContain('/api/items');
+    const one = await client.callTool({ name: 'kloakd_site_apis', arguments: { page_url: 'https://a.test/', endpoint: 'https://a.test/api/items' } });
+    expect(textOf(one)).toContain('"id": 1');
+    expect(api.calls.some((c) => c.url.includes('/kolektr/api-data/'))).toBe(true);
   });
 });
