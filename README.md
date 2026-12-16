@@ -1,0 +1,119 @@
+# Kloakd MCP server
+
+The official [Model Context Protocol](https://modelcontextprotocol.io) server for [Kloakd](https://kloakd.dev). It lets an AI agent (Claude, Cursor, VS Code, Windsurf, Cline, ChatGPT and others) fetch, read, extract and crawl websites, including sites protected by bot checks.
+
+- **Free to install.** Calls use your Kloakd plan, measured in GB of data. No limits on pages, crawl settings or concurrency; fair use applies.
+- **Free plan:** 0.5 GB for 30 days, no card. Paid plans from $29 a month. See [pricing](https://kloakd.dev/pricing).
+- Every result ends with the GB used and left on your plan.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `kloakd_fetch` | Fetch one page (text or HTML), getting past bot checks where needed |
+| `kloakd_read` | A page's main content as clean text |
+| `kloakd_extract` | Structured records from a page; name the fields, CSS selectors optional |
+| `kloakd_map_site` | A site's URLs grouped by section |
+| `kloakd_estimate_crawl` | Pages and GB a crawl would use, before it runs |
+| `kloakd_start_crawl` | Start a background crawl; optional `max_data_mb` cap |
+| `kloakd_crawl_status` | A crawl's progress and data used |
+| `kloakd_crawl_pages` | A crawl's pages, a page at a time |
+| `kloakd_cancel_crawl` | Stop a running crawl |
+| `kloakd_usage` | Your plan, GB used and GB left |
+
+## Get an API key
+
+Sign up at [app.kloakd.dev](https://app.kloakd.dev) and create a key under **Settings > API keys**.
+
+## Install
+
+### Hosted (no install)
+
+Server URL: `https://mcp.kloakd.dev/mcp`, with the header `Authorization: Bearer YOUR_KLOAKD_API_KEY`.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http kloakd https://mcp.kloakd.dev/mcp --header "Authorization: Bearer YOUR_KLOAKD_API_KEY"
+```
+
+**Cursor** (`~/.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "kloakd": {
+      "url": "https://mcp.kloakd.dev/mcp",
+      "headers": { "Authorization": "Bearer YOUR_KLOAKD_API_KEY" }
+    }
+  }
+}
+```
+
+### Local (npx)
+
+Needs Node.js 18 or later.
+
+**Claude Desktop** (`claude_desktop_config.json`), **Cursor**, **Windsurf**, **Cline**:
+
+```json
+{
+  "mcpServers": {
+    "kloakd": {
+      "command": "npx",
+      "args": ["-y", "kloakd-mcp"],
+      "env": { "KLOAKD_API_KEY": "YOUR_KLOAKD_API_KEY" }
+    }
+  }
+}
+```
+
+**Claude Code**
+
+```bash
+claude mcp add kloakd --env KLOAKD_API_KEY=YOUR_KLOAKD_API_KEY -- npx -y kloakd-mcp
+```
+
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "inputs": [{ "type": "promptString", "id": "kloakd-key", "description": "Kloakd API key", "password": true }],
+  "servers": {
+    "kloakd": {
+      "command": "npx",
+      "args": ["-y", "kloakd-mcp"],
+      "env": { "KLOAKD_API_KEY": "${input:kloakd-key}" }
+    }
+  }
+}
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KLOAKD_API_KEY` | (required) | Your Kloakd API key |
+| `KLOAKD_BASE_URL` | `https://api.kloakd.dev` | API origin, for testing |
+
+## robots.txt
+
+Kloakd respects robots.txt by default. When a site's robots.txt stops a request, the tool asks the agent to check with you. It goes past the stop only if you agree, by naming the host in `robots_acknowledged_hosts`; Kloakd records that acknowledgement under its [Terms](https://kloakd.dev/terms).
+
+## Privacy
+
+The server keeps no data. It sends your requests to the Kloakd API with your key, and returns the results to your agent. Fetched pages, usage and account data are handled under the [Kloakd privacy policy](https://kloakd.dev/privacy). Questions: support@kloakd.dev.
+
+## Development
+
+```bash
+npm install
+npm test          # unit tests with a fake API
+npm run build     # dist/stdio.js
+npm run inspect   # MCP Inspector against the local build
+npx wrangler dev  # the hosted server locally
+```
+
+`src/server.ts` holds the tools; `src/stdio.ts` is the npm entry point and `src/worker.ts` is the Cloudflare Worker behind `mcp.kloakd.dev`.
+
+## License
+
+MIT
