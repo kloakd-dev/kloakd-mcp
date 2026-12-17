@@ -4,6 +4,7 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 
 - **Free to install.** Calls use your Kloakd plan, measured in GB of data. No limits on pages, crawl settings or concurrency; fair use applies.
 - **Free plan:** 0.5 GB for 30 days, no card. Paid plans from $29 a month. See [pricing](https://kloakd.dev/pricing).
+- **Same engine as the API.** Every tool is one Kloakd API call: bot-check bypass, residential exits, browser fingerprints and real browsers run on Kloakd's side, with nothing to configure.
 - Every result ends with the GB used and left on your plan.
 
 ## Tools
@@ -14,12 +15,21 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 | `kloakd_read` | A page's main content as clean text |
 | `kloakd_extract` | Structured records from a page; name the fields, CSS selectors optional |
 | `kloakd_map_site` | A site's URLs grouped by section |
-| `kloakd_estimate_crawl` | Pages and GB a crawl would use, before it runs |
+| `kloakd_estimate_crawl` | Pages and GB a crawl (or crawl-and-extract, with `fields`) would use, before it runs |
 | `kloakd_start_crawl` | Start a background crawl; optional `max_data_mb` cap |
 | `kloakd_crawl_status` | A crawl's progress and data used |
 | `kloakd_crawl_pages` | A crawl's pages, a page at a time |
 | `kloakd_cancel_crawl` | Stop a running crawl |
 | `kloakd_usage` | Your plan, GB used and GB left |
+| `kloakd_start_crawl_extract` | Crawl a site and extract records from every page |
+| `kloakd_crawl_extract_status` | A crawl-and-extract job's progress, records and data used |
+| `kloakd_crawl_extract_results` | A crawl-and-extract job's records, a page at a time |
+| `kloakd_batch_extract` | Extract records from a list of URLs in one job |
+| `kloakd_batch_status` | A batch's progress and what each URL extracted |
+| `kloakd_cancel_job` | Stop a crawl-and-extract job or a batch |
+| `kloakd_extract_html` | Extract records from HTML you already have, without fetching again |
+| `kloakd_site_apis` | The JSON APIs found behind a page, and their records |
+| `kloakd_site_profile` | What protects a site (bot-check vendors) and the technology it uses |
 
 ## Get an API key
 
