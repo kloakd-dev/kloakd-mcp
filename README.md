@@ -37,8 +37,8 @@ A real browser on a Kloakd crawler that the agent drives one step at a time. Eac
 
 | Tool | What it does |
 | --- | --- |
-| `kloakd_browser_open` | Open a browser (optionally at a URL and in a country) and return the first look |
-| `kloakd_browser_act` | One step: click, type, select, press a key, scroll, go to a URL, back or wait; returns the new look |
+| `kloakd_browser_open` | Open a browser (optionally at a URL and in a country, with the user's own allowed or blocked sites and steps that wait for a person) and return the first look |
+| `kloakd_browser_act` | One step on an element by number or selector: click, hover, type, fill, select, press a key, scroll, drag, click at a point, upload files, go to a URL, back or wait; answers page boxes; reports downloads and new tabs; returns the new look. A step that pays or deletes waits for a person's approval in the dashboard |
 | `kloakd_browser_observe` | Look at the page again (optionally with a screenshot), or see whether the session is opening or has ended |
 | `kloakd_browser_close` | Close the session; it also closes by itself after its idle time |
 | `kloakd_browser_sign_in` | At a sign-in or code prompt, ask a person to sign in privately at app.kloakd.dev/browser-sessions; Kloakd types it into the page and the agent never sees the password or code |
