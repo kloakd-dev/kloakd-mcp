@@ -10,7 +10,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { Kloakd } from 'kloakd-sdk';
 
-import { createServer, taggedFetch } from './server.js';
+import { createServer, envOn, taggedFetch } from './server.js';
 
 export interface Env {
   /** API origin, default https://api.kloakd.dev */
@@ -19,6 +19,8 @@ export interface Env {
   PUBLIC_URL?: string;
   /** "true" once the OAuth authorization server is live on the API. */
   OAUTH_ENABLED?: string;
+  /** "true" adds the browser tools (the API's browser sessions must be on too). */
+  BROWSER_TOOLS?: string;
 }
 
 const MCP_PATH = '/mcp';
@@ -132,7 +134,7 @@ export default {
       return withCors(jsonResponse({ error: 'method_not_allowed', message: 'This server is stateless: POST only.' }, 405, { Allow: 'POST' }));
     }
 
-    const server = createServer(() => clientFor(token, env));
+    const server = createServer(() => clientFor(token, env), { browser: envOn(env.BROWSER_TOOLS) });
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     const res = await transport.handleRequest(request);

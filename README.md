@@ -31,6 +31,17 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 | `kloakd_site_apis` | The JSON APIs found behind a page, and their records |
 | `kloakd_site_profile` | What protects a site (bot-check vendors) and the technology it uses |
 
+### Browser tools (early access, off by default)
+
+A real browser on a Kloakd crawler that the agent drives one step at a time. Each look lists the page's visible buttons, links and fields, numbered; the agent acts on an element by its number. These four tools appear only when `KLOAKD_BROWSER_TOOLS=1` is set (or `BROWSER_TOOLS = "true"` on the hosted server) and the account has browser sessions.
+
+| Tool | What it does |
+| --- | --- |
+| `kloakd_browser_open` | Open a browser (optionally at a URL and in a country) and return the first look |
+| `kloakd_browser_act` | One step: click, type, select, press a key, scroll, go to a URL, back or wait; returns the new look |
+| `kloakd_browser_observe` | Look at the page again (optionally with a screenshot), or see whether the session is opening or has ended |
+| `kloakd_browser_close` | Close the session; it also closes by itself after its idle time |
+
 ## Get an API key
 
 Sign up at [app.kloakd.dev](https://app.kloakd.dev) and create a key under **Settings > API keys**.
@@ -103,6 +114,7 @@ claude mcp add kloakd --env KLOAKD_API_KEY=YOUR_KLOAKD_API_KEY -- npx -y kloakd-
 | --- | --- | --- |
 | `KLOAKD_API_KEY` | (required) | Your Kloakd API key |
 | `KLOAKD_BASE_URL` | `https://api.kloakd.dev` | API origin, for testing |
+| `KLOAKD_BROWSER_TOOLS` | off | `1` adds the browser tools (early access) |
 
 ## robots.txt
 
