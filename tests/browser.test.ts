@@ -308,6 +308,28 @@ describe('kloakd_browser_sign_in', () => {
   });
 });
 
+describe('kloakd_browser_sign_in with a link', () => {
+  it('asks for a one-time link and hands it over', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: {
+          ok: false,
+          error: 'waiting',
+          needs_sign_in: { sign_in_id: 'g1', status: 'pending', kind: 'password', fields: ['username', 'password'], domain: 'shop.example', url: 'https://shop.example/' },
+          sign_in_url: 'https://app.kloakd.dev/sign-in/g1#token=abc',
+          link_expires_at: Math.floor(Date.now() / 1000) + 600,
+        },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_sign_in', arguments: { session_id: SID, link: true } });
+    expect(textOf(r)).toContain('https://app.kloakd.dev/sign-in/g1#token=abc');
+    expect(textOf(r)).toContain('works once, for about 10 minutes');
+    expect(api.calls.at(-1)?.body).toEqual({ action: 'sign_in', wait_s: 40, kind: 'password', link: true });
+  });
+});
+
 describe('kloakd_browser_save_login', () => {
   it('saves the sign-in and gives its session_artifact_id', async () => {
     const { client, api } = await connect([

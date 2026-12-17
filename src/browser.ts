@@ -77,6 +77,8 @@ interface StepResult {
   needs_sign_in?: SignInRequest;
   signed_in?: { sign_in_id: string; kind: string; username?: boolean; password?: boolean; code?: boolean; submitted?: boolean };
   saved_login?: { session_artifact_id: string; domain?: string };
+  sign_in_url?: string;
+  link_expires_at?: number;
 }
 
 /** A sign-in waiting for a person (private_sign_in.py ``public``); it holds no value. */
@@ -355,22 +357,34 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
         kind: z.enum(['password', 'code']).default('password').describe('"password" for a username and password, "code" for a one-time code'),
         sign_in_id: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().describe('Wait again for a sign-in already asked for'),
         wait_s: z.number().int().min(0).max(45).default(40).describe('How long this call waits for the person, at most 45 s'),
+        link: z
+          .boolean()
+          .default(false)
+          .describe('Also get a one-time link (10 minutes) the user opens to sign in, for a user with no Kloakd dashboard login. Give it only to the user whose account it is.'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async ({ session_id, kind, sign_in_id, wait_s }) =>
+    async ({ session_id, kind, sign_in_id, wait_s, link }) =>
       call(getClient, session_id, async (t) => {
-        const step: Record<string, unknown> = { action: 'sign_in', wait_s, ...(sign_in_id ? { sign_in_id } : { kind }) };
+        const step: Record<string, unknown> = {
+          action: 'sign_in',
+          wait_s,
+          ...(sign_in_id ? { sign_in_id } : { kind }),
+          ...(link && { link: true }),
+        };
         const { body } = await t.requestWithStatus<StepResult>('POST', path(session_id, '/actions'), step);
         const asked = body.needs_sign_in;
         if (asked) {
           const what = asked.kind === 'code' ? 'the one-time code' : 'their username and password';
+          const where = body.sign_in_url
+            ? `Give the user this one-time sign-in link (it works once, for about ${Math.max(1, Math.round(((body.link_expires_at ?? 0) - Date.now() / 1000) / 60))} minutes): ${body.sign_in_url}`
+            : `Tell the user to open ${DASHBOARD_SESSIONS_URL}`;
           return {
             content: [
               {
                 type: 'text',
                 text:
-                  `Waiting for a person to sign in to ${asked.domain}. Tell the user to open ${DASHBOARD_SESSIONS_URL} and enter ${what} there (never in this chat). ` +
+                  `Waiting for a person to sign in to ${asked.domain}. ${where} and enter ${what} there (never in this chat). ` +
                   `Then call kloakd_browser_sign_in again with session_id ${session_id} and sign_in_id ${asked.sign_in_id}.\nsign_in_id: ${asked.sign_in_id}`,
               },
             ],
