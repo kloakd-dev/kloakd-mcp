@@ -33,7 +33,7 @@ The official [Model Context Protocol](https://modelcontextprotocol.io) server fo
 
 ### Browser tools (early access, off by default)
 
-A real browser on a Kloakd crawler that the agent drives one step at a time. Each look lists the page's visible buttons, links and fields, numbered; the agent acts on an element by its number. These four tools appear only when `KLOAKD_BROWSER_TOOLS=1` is set (or `BROWSER_TOOLS = "true"` on the hosted server) and the account has browser sessions.
+A real browser on a Kloakd crawler that the agent drives one step at a time. Each look lists the page's visible buttons, links and fields, numbered; the agent acts on an element by its number. These tools appear only when `KLOAKD_BROWSER_TOOLS=1` is set (or `BROWSER_TOOLS = "true"` on the hosted server) and the account has browser sessions.
 
 | Tool | What it does |
 | --- | --- |
@@ -41,6 +41,8 @@ A real browser on a Kloakd crawler that the agent drives one step at a time. Eac
 | `kloakd_browser_act` | One step: click, type, select, press a key, scroll, go to a URL, back or wait; returns the new look |
 | `kloakd_browser_observe` | Look at the page again (optionally with a screenshot), or see whether the session is opening or has ended |
 | `kloakd_browser_close` | Close the session; it also closes by itself after its idle time |
+| `kloakd_browser_sign_in` | At a sign-in or code prompt, ask a person to sign in privately at app.kloakd.dev/browser-sessions; Kloakd types it into the page and the agent never sees the password or code |
+| `kloakd_browser_save_login` | Keep the session's sign-in (cookies, never a password) as a saved login for later sessions and fetches |
 
 ## Get an API key
 
