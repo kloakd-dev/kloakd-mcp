@@ -13,7 +13,7 @@ KLOAKD_API_URL = "https://api.kloakd.dev"
 PUBLIC_URL = "https://mcp.kloakd.dev"
 OAUTH_ENABLED = "true"
 # Browser tools (kloakd_browser_*): "true" only once the API has KLOAKD_BROWSER_SESSIONS on.
-BROWSER_TOOLS = "false"
+BROWSER_TOOLS = "true"
 
 [observability]
 enabled = true
