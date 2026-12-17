@@ -125,7 +125,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         max_chars: z.number().int().min(1000).max(500_000).default(DEFAULT_MAX_CHARS),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: 'Fetch a web page', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ url, format, force_browser, max_chars, robots_acknowledged_hosts }) =>
       run(getClient, async (c) => {
@@ -153,7 +153,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         max_chars: z.number().int().min(1000).max(500_000).default(DEFAULT_MAX_CHARS),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: 'Read a page as clean text', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ url, max_chars, robots_acknowledged_hosts }) =>
       run(getClient, async (c) => {
@@ -190,7 +190,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         item_selector: z.string().optional().describe('CSS selector matching each record, for lists of items'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: 'Extract structured data', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ url, fields, selectors, item_selector, robots_acknowledged_hosts }) =>
       run(getClient, async (c) => {
@@ -220,7 +220,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         max_urls: z.number().int().min(1).optional().describe('The most URLs to list'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: "Map a site's URLs", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ url, max_urls, robots_acknowledged_hosts }) =>
       run(getClient, async (c) => {
@@ -248,7 +248,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         entity_type: z.string().optional().describe('What the records are, for example "products"'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: 'Estimate a crawl', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (a) =>
       run(getClient, async (c) => {
@@ -282,7 +282,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         cost_acknowledged: z.boolean().optional().describe('True only when the user accepted the estimate'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { title: 'Start a crawl', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (a) =>
       run(getClient, async (c) => {
@@ -306,7 +306,7 @@ export function createServer(getClient: ClientFactory): McpServer {
       title: 'Crawl status',
       description: 'Progress of a crawl: state, pages fetched and failed, and data used.',
       inputSchema: { crawl_id: z.string() },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Crawl status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ crawl_id }) => run(getClient, async (c) => json(await c.webgrph.getCrawlStatus(crawl_id))),
   );
@@ -321,7 +321,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(1000).default(100),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Crawl results', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ crawl_id, cursor, limit }) =>
       run(
@@ -347,7 +347,7 @@ export function createServer(getClient: ClientFactory): McpServer {
       title: 'Cancel a crawl',
       description: 'Stop a running crawl. Pages already fetched are kept; this cannot be undone.',
       inputSchema: { crawl_id: z.string() },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Cancel a crawl', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ crawl_id }) => run(getClient, async (c) => json(await c.webgrph.cancelCrawl(crawl_id))),
   );
@@ -373,7 +373,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         cost_acknowledged: z.boolean().optional().describe('True only when the user accepted the estimate'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { title: 'Crawl a site and extract data', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (a) =>
       run(getClient, async (c) => {
@@ -400,7 +400,7 @@ export function createServer(getClient: ClientFactory): McpServer {
       description:
         'Progress of a crawl-and-extract job: stage, pages crawled and extracted, records found, data used, and the record shapes (sets of fields) it found.',
       inputSchema: { job_id: z.string() },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Crawl-and-extract status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ job_id }) =>
       run(getClient, async (c) => {
@@ -433,7 +433,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         limit: z.number().int().min(1).max(1000).default(100),
         shape: z.string().optional().describe('Only records with this shape'),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Crawl-and-extract records', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ job_id, cursor, limit, shape }) =>
       run(
@@ -463,7 +463,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         entity_type: z.string().optional().describe('What each page holds, for example "products"'),
         robots_acknowledged_hosts: robotsField,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { title: 'Extract from a list of URLs', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (a) =>
       run(getClient, async (c) => {
@@ -488,7 +488,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         limit: z.number().int().min(1).max(1000).default(50),
         offset: z.number().int().min(0).default(0),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Batch status and results', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ batch_id, include_results, limit, offset }) =>
       run(
@@ -524,7 +524,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         kind: z.enum(['crawl_extract', 'batch']),
         id: z.string().describe('The job id or batch id'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Cancel a job', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async ({ kind, id }) =>
       run(
@@ -548,7 +548,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         selectors: selectorsField,
         item_selector: z.string().optional().describe('CSS selector matching each record, for lists of items'),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Extract from HTML you have', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ html, url, fields, selectors, item_selector }) =>
       run(getClient, async (c) => {
@@ -572,7 +572,7 @@ export function createServer(getClient: ClientFactory): McpServer {
         page_url: urlField,
         endpoint: z.string().optional().describe('An API endpoint from the list, to read its records'),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: "A page's data APIs", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ page_url, endpoint }) =>
       run(getClient, async (c) => {
@@ -588,7 +588,7 @@ export function createServer(getClient: ClientFactory): McpServer {
       description:
         "What protects a site (bot-check vendors, challenges), the technologies it uses and how it renders, with evidence. Use before fetching a hard site or to explain a block. Uses a little data from the Kloakd plan.",
       inputSchema: { url: urlField, robots_acknowledged_hosts: robotsField },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { title: 'Bot protection and technology of a site', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ url, robots_acknowledged_hosts }) =>
       run(getClient, async (c) => {
@@ -605,7 +605,7 @@ export function createServer(getClient: ClientFactory): McpServer {
       title: 'Plan and data left',
       description: "The user's Kloakd plan and how much data (GB) is used and left this period.",
       inputSchema: {},
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { title: 'Plan and data left', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () =>
       run(
