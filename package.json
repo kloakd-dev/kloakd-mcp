@@ -9,7 +9,7 @@
   "main": "./dist/server.js",
   "types": "./dist/server.d.ts",
   "exports": { ".": { "types": "./dist/server.d.ts", "import": "./dist/server.js" } },
-  "files": ["dist/server.js", "dist/server.d.ts", "dist/format.js", "dist/format.d.ts", "dist/stdio.js", "dist/stdio.d.ts", "README.md", "LICENSE"],
+  "files": ["dist/server.js", "dist/server.d.ts", "dist/format.js", "dist/format.d.ts", "dist/browser.js", "dist/browser.d.ts", "dist/stdio.js", "dist/stdio.d.ts", "README.md", "LICENSE"],
   "engines": { "node": ">=18" },
   "repository": { "type": "git", "url": "git+https://github.com/kloakd-dev/kloakd-mcp.git" },
   "homepage": "https://kloakd.dev/docs/mcp",

@@ -12,6 +12,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { CrawlExtractSpec, FieldSpec, Kloakd } from 'kloakd-sdk';
 import { z } from 'zod';
 
+import { browserInstructions, registerBrowserTools } from './browser.js';
 import { DEFAULT_MAX_CHARS, clip, errorText, htmlToText, untrusted, usageLine } from './format.js';
 
 export const SERVER_NAME = 'kloakd';
@@ -106,10 +107,21 @@ function crawlExtractSpec(a: {
   return Object.keys(spec).length > 0 ? spec : undefined;
 }
 
-export function createServer(getClient: ClientFactory): McpServer {
+export interface ServerOptions {
+  /**
+   * Add the browser tools (kloakd_browser_*). Off by default: the API's
+   * browser-session routes are off unless KLOAKD_BROWSER_SESSIONS is set.
+   */
+  browser?: boolean;
+}
+
+/** True for "1", "true" or "yes" (an environment switch). */
+export const envOn = (v: string | undefined): boolean => ['1', 'true', 'yes'].includes((v ?? '').trim().toLowerCase());
+
+export function createServer(getClient: ClientFactory, options: ServerOptions = {}): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION, title: 'Kloakd', websiteUrl: 'https://kloakd.dev' },
-    { instructions: INSTRUCTIONS },
+    { instructions: options.browser ? INSTRUCTIONS.replace('\n- Usage is measured', `${browserInstructions()}\n- Usage is measured`) : INSTRUCTIONS },
   );
 
   server.registerTool(
@@ -623,6 +635,8 @@ export function createServer(getClient: ClientFactory): McpServer {
         false,
       ),
   );
+
+  if (options.browser) registerBrowserTools(server, getClient);
 
   return server;
 }

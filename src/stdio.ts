@@ -5,11 +5,13 @@
  *   KLOAKD_API_KEY=sk_live_... npx -y kloakd-mcp
  *
  * KLOAKD_BASE_URL overrides the API (default https://api.kloakd.dev).
+ * KLOAKD_BROWSER_TOOLS=1 adds the browser tools (kloakd_browser_*), for
+ * accounts with browser sessions on.
  */
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { Kloakd } from 'kloakd-sdk';
 
-import { createServer, taggedFetch } from './server.js';
+import { createServer, envOn, taggedFetch } from './server.js';
 
 const apiKey = process.env['KLOAKD_API_KEY']?.trim();
 const baseUrl = process.env['KLOAKD_BASE_URL']?.trim();
@@ -32,7 +34,7 @@ function getClient(): Promise<Kloakd> {
 }
 
 async function main(): Promise<void> {
-  const server = createServer(getClient);
+  const server = createServer(getClient, { browser: envOn(process.env['KLOAKD_BROWSER_TOOLS']) });
   await server.connect(new StdioServerTransport());
   if (!apiKey) console.error('kloakd-mcp: KLOAKD_API_KEY is not set; tools will report it until it is.');
 }
