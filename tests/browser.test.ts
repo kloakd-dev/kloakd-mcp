@@ -6,7 +6,14 @@ import { describe, expect, it } from 'vitest';
 import { createServer, envOn, taggedFetch } from '../src/server.js';
 import { ORG, fakeApi, type Route } from './helpers.js';
 
-const BROWSER_TOOLS = ['kloakd_browser_open', 'kloakd_browser_act', 'kloakd_browser_observe', 'kloakd_browser_close'];
+const BROWSER_TOOLS = [
+  'kloakd_browser_open',
+  'kloakd_browser_act',
+  'kloakd_browser_observe',
+  'kloakd_browser_close',
+  'kloakd_browser_sign_in',
+  'kloakd_browser_save_login',
+];
 const SID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const BASE = `/api/v1/organizations/${ORG}/browser/sessions`;
 
@@ -51,7 +58,7 @@ describe('browser tools switch', () => {
       expect(byName[n]?.title, n).toBeTruthy();
       expect(typeof byName[n]?.annotations?.destructiveHint, n).toBe('boolean');
     }
-    expect(tools.length).toBe(offNames.length + 4);
+    expect(tools.length).toBe(offNames.length + BROWSER_TOOLS.length);
     expect(byName['kloakd_browser_observe']?.annotations?.readOnlyHint).toBe(true);
     expect(byName['kloakd_browser_act']?.annotations?.destructiveHint).toBe(true);
     expect(on.client.getInstructions()).toContain('kloakd_browser_open');
@@ -236,5 +243,83 @@ describe('kloakd_browser_close', () => {
     ]);
     const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'back' } });
     expect(textOf(r)).toContain('has ended (closed). Open a new one with kloakd_browser_open');
+  });
+});
+
+describe('kloakd_browser_sign_in', () => {
+  const ASKED = {
+    sign_in_id: 'g1',
+    status: 'pending',
+    kind: 'password',
+    fields: ['username', 'password'],
+    domain: 'shop.example',
+    url: 'https://shop.example/login',
+  };
+
+  it('asks, and tells the agent to send the person to the dashboard, never the chat', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: false, error: 'waiting', needs_sign_in: ASKED, page: LOOK } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_sign_in', arguments: { session_id: SID } });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain('https://app.kloakd.dev/browser-sessions');
+    expect(textOf(r)).toContain('never in this chat');
+    expect(textOf(r)).toContain('sign_in_id: g1');
+    expect(api.calls.at(-1)?.body).toEqual({ action: 'sign_in', wait_s: 40, kind: 'password' });
+  });
+
+  it('waits again by sign_in_id and reports what was typed, never a value', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: {
+          ok: true,
+          signed_in: { sign_in_id: 'g1', kind: 'password', username: true, password: true, submitted: true },
+          page: { ...LOOK, title: 'Account' },
+        },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_sign_in', arguments: { session_id: SID, sign_in_id: 'g1', wait_s: 10 } });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain('typed the username, password and submitted the form');
+    expect(textOf(r)).toContain('Account');
+    expect(api.calls.at(-1)?.body).toEqual({ action: 'sign_in', wait_s: 10, sign_in_id: 'g1' });
+  });
+
+  it('reports a decline, and words the switch being off', async () => {
+    const declined = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: false, error: 'a person declined to sign in', page: LOOK } },
+    ]);
+    const r1 = await declined.client.callTool({ name: 'kloakd_browser_sign_in', arguments: { session_id: SID, sign_in_id: 'g1' } });
+    expect(r1.isError).toBe(true);
+    expect(textOf(r1)).toContain('a person declined to sign in');
+
+    const off = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        status: 404,
+        body: { detail: { error: 'not_available', message: 'sign_in is not available' } },
+      },
+    ]);
+    const r2 = await off.client.callTool({ name: 'kloakd_browser_sign_in', arguments: { session_id: SID } });
+    expect(textOf(r2)).toContain('Private sign-in is not available');
+  });
+});
+
+describe('kloakd_browser_save_login', () => {
+  it('saves the sign-in and gives its session_artifact_id', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: { ok: true, saved_login: { session_artifact_id: 'art-9', domain: 'shop.example' }, page: LOOK },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_save_login', arguments: { session_id: SID } });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain('session_artifact_id: art-9');
+    expect(api.calls.at(-1)?.body).toEqual({ action: 'save_login' });
   });
 });

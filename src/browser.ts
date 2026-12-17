@@ -7,6 +7,12 @@
  *   kloakd_browser_observe  POST   browser/sessions/{id}/actions {action: observe}
  *                           (GET   browser/sessions/{id} while it is still opening)
  *   kloakd_browser_close    DELETE browser/sessions/{id}
+ *   kloakd_browser_sign_in  POST   browser/sessions/{id}/actions {action: sign_in}
+ *   kloakd_browser_save_login POST browser/sessions/{id}/actions {action: save_login}
+ *
+ * Private sign-in (GAP-API-30): the agent asks; a person types the password
+ * or code in the Kloakd dashboard, the crawler types it into the page, and
+ * the agent never sees it. Off on the API unless KLOAKD_BROWSER_SIGN_IN.
  *
  * Off unless the server is created with `browser: true` (KLOAKD_BROWSER_TOOLS
  * for stdio, BROWSER_TOOLS for the Worker): the API's routes are themselves
@@ -68,10 +74,26 @@ interface StepResult {
   error?: string;
   closed?: boolean;
   page?: Look;
+  needs_sign_in?: SignInRequest;
+  signed_in?: { sign_in_id: string; kind: string; username?: boolean; password?: boolean; code?: boolean; submitted?: boolean };
+  saved_login?: { session_artifact_id: string; domain?: string };
 }
 
+/** A sign-in waiting for a person (private_sign_in.py ``public``); it holds no value. */
+interface SignInRequest {
+  sign_in_id: string;
+  status: string;
+  kind: 'password' | 'code';
+  fields: string[];
+  domain: string;
+  url: string;
+}
+
+const DASHBOARD_SESSIONS_URL = 'https://app.kloakd.dev/browser-sessions';
+
 const BROWSER_INSTRUCTIONS = `
-- A browser you drive step by step (log-in-free pages, search boxes, filters, "load more", multi-step forms): kloakd_browser_open, then kloakd_browser_act with the numbers from the last look, then kloakd_browser_close. Prefer kloakd_read or kloakd_fetch when one page's content is enough. Ask the user before a step that buys, sends, posts or deletes something.`;
+- A browser you drive step by step (log-in-free pages, search boxes, filters, "load more", multi-step forms): kloakd_browser_open, then kloakd_browser_act with the numbers from the last look, then kloakd_browser_close. Prefer kloakd_read or kloakd_fetch when one page's content is enough. Ask the user before a step that buys, sends, posts or deletes something.
+- At a sign-in page or a one-time-code prompt, never ask the user for a password or code in the chat: call kloakd_browser_sign_in, tell the user to sign in at ${DASHBOARD_SESSIONS_URL}, and call it again with the sign_in_id until it is done. kloakd_browser_save_login keeps the signed-in session for later.`;
 
 export const browserInstructions = (): string => BROWSER_INSTRUCTIONS;
 
@@ -115,6 +137,9 @@ function browserError(err: unknown, sessionId?: string): string {
     return sessionId
       ? 'The browser did not answer in time. Call kloakd_browser_observe to see where the page is now.'
       : 'Opening the browser took too long to wait for. It may still open; it closes by itself when idle. Try kloakd_browser_open again in a minute.';
+  }
+  if (e.statusCode === 404 && e.code === 'not_available') {
+    return 'Private sign-in is not available on this Kloakd account yet.';
   }
   if (e.statusCode === 404) {
     return /not available/i.test(msg)
@@ -318,6 +343,87 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
         }
         const how = body.status === 'failed' ? `it had failed: ${body.error ?? 'unknown reason'}` : `ended: ${body.ended ?? 'closed'}`;
         return { content: [{ type: 'text', text: `Browser session ${session_id} is closed (${how}).` }], usage: true };
+      }),
+  );
+  server.registerTool(
+    'kloakd_browser_sign_in',
+    {
+      title: 'Ask a person to sign in',
+      description: `At a sign-in page (kind "password") or a one-time-code prompt (kind "code"), ask a person to sign in privately: they type the username and password, or the code, at ${DASHBOARD_SESSIONS_URL}; Kloakd types it into the page and you never see it. Never ask the user for a password or code in the chat. The first call finds the fields and asks; if no one has answered yet it returns a sign_in_id: tell the user where to sign in, then call again with that sign_in_id to wait more. When done, the new look is returned.`,
+      inputSchema: {
+        session_id: sessionField,
+        kind: z.enum(['password', 'code']).default('password').describe('"password" for a username and password, "code" for a one-time code'),
+        sign_in_id: z.string().max(64).regex(/^[A-Za-z0-9_-]+$/).optional().describe('Wait again for a sign-in already asked for'),
+        wait_s: z.number().int().min(0).max(45).default(40).describe('How long this call waits for the person, at most 45 s'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async ({ session_id, kind, sign_in_id, wait_s }) =>
+      call(getClient, session_id, async (t) => {
+        const step: Record<string, unknown> = { action: 'sign_in', wait_s, ...(sign_in_id ? { sign_in_id } : { kind }) };
+        const { body } = await t.requestWithStatus<StepResult>('POST', path(session_id, '/actions'), step);
+        const asked = body.needs_sign_in;
+        if (asked) {
+          const what = asked.kind === 'code' ? 'the one-time code' : 'their username and password';
+          return {
+            content: [
+              {
+                type: 'text',
+                text:
+                  `Waiting for a person to sign in to ${asked.domain}. Tell the user to open ${DASHBOARD_SESSIONS_URL} and enter ${what} there (never in this chat). ` +
+                  `Then call kloakd_browser_sign_in again with session_id ${session_id} and sign_in_id ${asked.sign_in_id}.\nsign_in_id: ${asked.sign_in_id}`,
+              },
+            ],
+          };
+        }
+        if (body.ok === false) {
+          return {
+            content: lookContent(`The sign-in did not happen: ${stepError(body.error)}.`, body.page, DEFAULT_MAX_CHARS),
+            isError: true,
+          };
+        }
+        const s = body.signed_in;
+        const filled = s ? (['username', 'password', 'code'] as const).filter((f) => s[f]).join(', ') : '';
+        return {
+          content: lookContent(
+            `Signed in by a person: Kloakd typed the ${filled || 'fields'}${s?.submitted ? ' and submitted the form' : ''}. Check the page below to see whether the site accepted it.`,
+            body.page,
+            DEFAULT_MAX_CHARS,
+          ),
+        };
+      }),
+  );
+
+  server.registerTool(
+    'kloakd_browser_save_login',
+    {
+      title: 'Save the browser sign-in',
+      description:
+        "Keep this browser session's sign-in (its cookies, not any password) for the page's site as a saved Kloakd login, so later sessions and fetches can start signed in with its session_artifact_id. Call it once the page shows you are signed in.",
+      inputSchema: {
+        session_id: sessionField,
+        url: z.string().url().optional().describe("The site to keep the sign-in for; the current page's when left out"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ session_id, url }) =>
+      call(getClient, session_id, async (t) => {
+        const { body } = await t.requestWithStatus<StepResult>('POST', path(session_id, '/actions'), {
+          action: 'save_login',
+          ...(url && { url }),
+        });
+        if (body.ok === false || !body.saved_login) {
+          return { content: [{ type: 'text', text: `The sign-in was not saved: ${stepError(body.error)}.` }], isError: true };
+        }
+        const saved = body.saved_login;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Saved the sign-in for ${saved.domain ?? 'the site'}. session_artifact_id: ${saved.session_artifact_id}`,
+            },
+          ],
+        };
       }),
   );
 }
