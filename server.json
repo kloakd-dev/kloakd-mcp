@@ -5,12 +5,12 @@
   "description": "Fetch, extract and crawl websites, including bot-protected ones, from any AI agent.",
   "websiteUrl": "https://kloakd.dev/docs/mcp",
   "repository": { "url": "https://github.com/kloakd-dev/kloakd-mcp", "source": "github" },
-  "version": "0.2.0",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "kloakd-mcp",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "transport": { "type": "stdio" },
       "environmentVariables": [
         { "name": "KLOAKD_API_KEY", "description": "Your Kloakd API key (app.kloakd.dev, Settings > API keys)", "isRequired": true, "isSecret": true }

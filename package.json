@@ -1,6 +1,6 @@
 {
   "name": "kloakd-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Official Kloakd MCP server: fetch, extract and crawl bot-protected websites from any AI agent.",
   "mcpName": "dev.kloakd/mcp",
   "license": "MIT",

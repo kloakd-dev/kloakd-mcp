@@ -16,7 +16,7 @@ import { browserInstructions, registerBrowserTools } from './browser.js';
 import { DEFAULT_MAX_CHARS, clip, errorText, htmlToText, untrusted, usageLine } from './format.js';
 
 export const SERVER_NAME = 'kloakd';
-export const SERVER_VERSION = '0.2.0';
+export const SERVER_VERSION = '0.3.0';
 
 /** Returns the Kloakd client for this caller (built once per key or token). */
 export type ClientFactory = () => Promise<Kloakd>;

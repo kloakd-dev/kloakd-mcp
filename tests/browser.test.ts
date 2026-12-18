@@ -100,6 +100,23 @@ describe('kloakd_browser_open', () => {
     expect(open?.headers.get('X-Kloakd-Client')).toContain('kloakd-mcp/');
   });
 
+  it("sends the user's own rules and the new-tab choice", async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: BASE, status: 201, body: { session_id: SID, status: 'ready', page: LOOK } },
+    ]);
+    await client.callTool({
+      name: 'kloakd_browser_open',
+      arguments: { start_url: 'https://shop.example/', allow_domains: ['shop.example'], ask_before: ['submit', 'upload'], follow_new_tabs: false },
+    });
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({
+      idle_s: 120,
+      deadline_s: 600,
+      start_url: 'https://shop.example/',
+      rules: { allow_domains: ['shop.example'], ask: ['submit', 'upload'] },
+      follow_new_tabs: false,
+    });
+  });
+
   it('says a session still opening (202) is opening, and gives its id', async () => {
     const { client } = await connect([{ method: 'POST', path: BASE, status: 202, body: { session_id: SID, status: 'starting' } }]);
     const r = await client.callTool({ name: 'kloakd_browser_open', arguments: {} });
@@ -154,12 +171,80 @@ describe('kloakd_browser_act', () => {
     [{ action: 'press' }, 'press needs key'],
     [{ action: 'type', ref: 2 }, 'type needs text'],
     [{ action: 'select', ref: 2 }, 'select needs value'],
+    [{ action: 'hover' }, 'hover needs ref (or selector)'],
+    [{ action: 'drag', ref: 1 }, 'drag needs to_ref'],
+    [{ action: 'click_at', x: 5 }, 'click_at needs x and y'],
+    [{ action: 'upload', ref: 1 }, 'upload needs files'],
+    [{ action: 'fill', selector: '#q' }, 'fill needs text'],
   ])('refuses %o without calling the API', async (args, expected) => {
     const { client, api } = await connect([]);
     const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, ...args } });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toContain(expected);
     expect(api.calls.length).toBe(0);
+  });
+
+  it('sends the newer steps: a selector, drag, click_at, upload and a dialog answer', async () => {
+    const { client, api } = await connect([{ method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: true, page: LOOK } }]);
+    const send = async (args: Record<string, unknown>) => {
+      const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, ...args } });
+      expect(r.isError, JSON.stringify(args)).toBeFalsy();
+      return api.calls.at(-1)?.body;
+    };
+    expect(await send({ action: 'fill', selector: 'textarea#note', text: 'x'.repeat(5000) })).toMatchObject({ action: 'fill', selector: 'textarea#note' });
+    expect(await send({ action: 'drag', ref: 2, to_ref: 3 })).toEqual({ action: 'drag', ref: 2, to_ref: 3, screenshot: false });
+    expect(await send({ action: 'click_at', x: 10, y: 20 })).toEqual({ action: 'click_at', x: 10, y: 20, screenshot: false });
+    const files = [{ name: 'cv.pdf', content_base64: 'JVBERi0=', mime_type: 'application/pdf' }];
+    expect(await send({ action: 'upload', ref: 4, files })).toEqual({ action: 'upload', ref: 4, files, screenshot: false });
+    expect(await send({ action: 'click', ref: 2, dialog: 'accept', dialog_text: 'yes' })).toEqual({
+      action: 'click', ref: 2, dialog: 'accept', dialog_text: 'yes', screenshot: false,
+    });
+  });
+
+  it('says what the step set off: a box, a download and a new tab', async () => {
+    const { client } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: {
+          ok: true,
+          page: LOOK,
+          dialogs: [{ type: 'confirm', message: 'Leave the page?', accepted: false }],
+          downloads: [{ n: 1, name: 'report.csv', bytes: 120, mime_type: 'text/csv' }],
+          followed_tab: 'https://shop.example/help',
+        },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'click', selector: 'text=Export' } });
+    const t = textOf(r);
+    expect(t).toContain('confirm box ("Leave the page?"): dismissed');
+    expect(t).toContain('downloaded report.csv (120 bytes)');
+    expect(t).toContain('opened https://shop.example/help in a new tab');
+  });
+
+  it('sends a pay or delete step to a person, and sends it again with approval_id', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: { ok: false, error: 'a person must approve this step first', needs_approval: { approval_id: 'ap_123', kind: 'delete', reason: 'button "Delete account"' }, page: LOOK },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'click', ref: 2 } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('it deletes');
+    expect(textOf(r)).toContain('https://app.kloakd.dev/browser-sessions');
+    expect(textOf(r)).toContain('approval_id "ap_123"');
+    await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'click', ref: 2, approval_id: 'ap_123' } });
+    expect(api.calls.at(-1)?.body).toEqual({ action: 'click', ref: 2, approval_id: 'ap_123', screenshot: false });
+  });
+
+  it('warns when the page holds text aimed at an AI agent', async () => {
+    const { client } = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: true, page: { ...LOOK, suspected_injection: ['ignore previous instructions'] } } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'back' } });
+    expect(textOf(r)).toContain('reads like instructions to an AI agent (ignore previous instructions)');
   });
 
   it('reports a step that did not run, with the page as it is now', async () => {
