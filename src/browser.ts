@@ -9,6 +9,9 @@
  *   kloakd_browser_close    DELETE browser/sessions/{id}
  *   kloakd_browser_sign_in  POST   browser/sessions/{id}/actions {action: sign_in}
  *   kloakd_browser_save_login POST browser/sessions/{id}/actions {action: save_login}
+ *   kloakd_browser_sleep    POST   browser/sessions/{id}/sleep
+ *   kloakd_browser_wake     POST   browser/sessions/{id}/wake
+ *   kloakd_browser_profiles GET    browser/profiles
  *
  * Private sign-in (GAP-API-30): the agent asks; a person types the password
  * or code in the Kloakd dashboard, the crawler types it into the page, and
@@ -64,10 +67,20 @@ interface Look {
 /** A session's state (channel.py), with the id the routes add. */
 interface SessionState {
   session_id?: string;
-  status?: 'starting' | 'ready' | 'closed' | 'failed' | string;
+  status?: 'starting' | 'ready' | 'sleeping' | 'resuming' | 'closed' | 'failed' | string;
   page?: Look;
   error?: string;
   ended?: string;
+  profile?: { name?: string };
+}
+
+/** A saved profile (profiles.py ``list``): counts, never a value. */
+interface SavedProfile {
+  name?: string;
+  last_url?: string;
+  saved_at?: number | string;
+  cookies?: number;
+  origins?: number;
 }
 
 /** One step's answer (actions.run_step / worker.run_session). */
@@ -104,7 +117,8 @@ const DASHBOARD_SESSIONS_URL = 'https://app.kloakd.dev/browser-sessions';
 
 const BROWSER_INSTRUCTIONS = `
 - A browser you drive step by step (log-in-free pages, search boxes, filters, "load more", multi-step forms): kloakd_browser_open, then kloakd_browser_act with the numbers from the last look, then kloakd_browser_close. Prefer kloakd_read or kloakd_fetch when one page's content is enough. Ask the user before a step that buys, sends, posts or deletes something.
-- At a sign-in page or a one-time-code prompt, never ask the user for a password or code in the chat: call kloakd_browser_sign_in, tell the user to sign in at ${DASHBOARD_SESSIONS_URL}, and call it again with the sign_in_id until it is done. kloakd_browser_save_login keeps the signed-in session for later.`;
+- At a sign-in page or a one-time-code prompt, never ask the user for a password or code in the chat: call kloakd_browser_sign_in, tell the user to sign in at ${DASHBOARD_SESSIONS_URL}, and call it again with the sign_in_id until it is done. kloakd_browser_save_login keeps the signed-in session for later.
+- To come back to a site still signed in, open with a profile name (kloakd_browser_profiles lists the saved ones). To pause a task without losing its place, kloakd_browser_sleep, then kloakd_browser_wake; no minutes are used while it sleeps.`;
 
 export const browserInstructions = (): string => BROWSER_INSTRUCTIONS;
 
@@ -165,6 +179,18 @@ function browserError(err: unknown, sessionId?: string): string {
   if (e.statusCode === 409 && e.code === 'concurrent_limit') {
     return 'This account already has as many browser sessions open as it may. Close one with kloakd_browser_close, then try again.';
   }
+  if (e.statusCode === 400 && e.code === 'sleep_unavailable') {
+    return 'Sleeping browser sessions are not available on this Kloakd account yet.';
+  }
+  if (e.statusCode === 400 && e.code === 'profiles_unavailable') {
+    return 'Saved browser profiles are not available on this Kloakd account yet. Open without profile.';
+  }
+  if (e.statusCode === 409 && e.code === 'profile_in_use') {
+    return `${msg || 'Another session is using this profile'} Or open with a different profile name.`;
+  }
+  if (e.statusCode === 409 && e.code === 'not_asleep') {
+    return 'The browser session is not asleep. Call kloakd_browser_observe to see its state.';
+  }
   if (e.statusCode === 409 && e.code === 'session_not_ready') {
     return 'The browser session is not ready (still opening, or ended). Call kloakd_browser_observe to see its state.';
   }
@@ -215,6 +241,10 @@ function stateText(id: string, s: SessionState): string {
   switch (s.status) {
     case 'starting':
       return `Browser session ${id} is still opening. Call kloakd_browser_observe again in a few seconds.`;
+    case 'sleeping':
+      return `Browser session ${id} is asleep (no minutes are used). Call kloakd_browser_wake to go on where it was.`;
+    case 'resuming':
+      return `Browser session ${id} is waking up. Call kloakd_browser_observe again in a few seconds.`;
     case 'closed':
       return `Browser session ${id} has ended (${s.ended ?? 'closed'}). Open a new one with kloakd_browser_open.`;
     case 'failed':
@@ -234,7 +264,7 @@ function stepMissing(action: string, a: Record<string, unknown>): string | null 
   if (action === 'select' && a.value === undefined) return 'select needs value.';
   if (action === 'goto' && a.url === undefined) return 'goto needs url.';
   if (action === 'press' && a.key === undefined) return 'press needs key.';
-  if (action === 'drag' && a.to_ref === undefined) return 'drag needs to_ref.';
+  if (action === 'drag' && a.to_ref === undefined && a.to_selector === undefined) return 'drag needs to_ref (or to_selector).';
   if (action === 'click_at' && (a.x === undefined || a.y === undefined)) return 'click_at needs x and y.';
   if (action === 'upload' && !(Array.isArray(a.files) && a.files.length)) return 'upload needs files.';
   return null;
@@ -264,8 +294,30 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
       inputSchema: {
         start_url: z.string().url().optional().describe('Where the browser opens, including https://; a blank page when left out'),
         country: z.string().length(2).optional().describe('Exit country, ISO 3166 alpha-2 (for example "US", "DE")'),
-        idle_s: z.number().int().min(30).max(300).default(120).describe('Close after this many seconds without a step'),
-        deadline_s: z.number().int().min(60).max(900).default(600).describe('Close after this many seconds in all'),
+        idle_s: z
+          .number()
+          .int()
+          .min(30)
+          .max(1800)
+          .default(120)
+          .describe("Close (or sleep, with when_idle) after this many seconds without a step; the plan's limit applies (300 where longer sessions are not on)"),
+        deadline_s: z
+          .number()
+          .int()
+          .min(60)
+          .max(3600)
+          .default(600)
+          .describe("Close after this many seconds awake in all; the plan's limit applies (900 where longer sessions are not on)"),
+        profile: z
+          .string()
+          .max(64)
+          .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
+          .optional()
+          .describe('A named profile: the browser opens with the cookies and page storage saved under this name (still signed in) and saves them back when it closes or sleeps. A new name starts one. One session per profile at a time.'),
+        when_idle: z
+          .enum(['close', 'sleep'])
+          .default('close')
+          .describe('What happens after idle_s without a step: close, or sleep (the place is kept, no minutes are used, kloakd_browser_wake or any step goes on)'),
         screenshot: screenshotField,
         robots_acknowledged_hosts: z
           .array(z.string())
@@ -281,13 +333,15 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    async ({ start_url, country, idle_s, deadline_s, screenshot, robots_acknowledged_hosts, allow_domains, block_domains, ask_before, follow_new_tabs }) =>
+    async ({ start_url, country, idle_s, deadline_s, profile, when_idle, screenshot, robots_acknowledged_hosts, allow_domains, block_domains, ask_before, follow_new_tabs }) =>
       call(getClient, undefined, async (t) => {
         const { status, body } = await t.requestWithStatus<SessionState>('POST', 'browser/sessions', {
           idle_s,
           deadline_s,
           ...(start_url && { start_url }),
           ...(country && { country: country.toUpperCase() }),
+          ...(profile && { profile }),
+          ...(when_idle === 'sleep' && { on_idle: 'sleep' }),
           ...(robots_acknowledged_hosts && { robots_acknowledged_hosts }),
           ...((allow_domains || block_domains || ask_before) && {
             rules: {
@@ -309,7 +363,7 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
           look = r.body.page ?? look;
         }
         return {
-          content: lookContent(`Browser session open. session_id: ${id} (closes after ${idle_s} s without a step, ${deadline_s} s at most)`, look, DEFAULT_MAX_CHARS),
+          content: lookContent(`Browser session open. session_id: ${id} (${when_idle === 'sleep' ? 'sleeps' : 'closes'} after ${idle_s} s without a step, ${deadline_s} s at most${profile ? `; profile "${profile}"` : ''})`, look, DEFAULT_MAX_CHARS),
           usage: true,
         };
       }),
@@ -320,10 +374,10 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
     {
       title: 'Act in the browser',
       description:
-        'One step in an open browser session, then a new look at the page. Name the element by ref (its number from the last look; numbers change with every look) or by selector (a CSS, text= or role= selector). Actions: click, hover, type (text typed key by key; optional submit and clear), fill (text set at once, for long text), select (value), press (key, e.g. "Enter", "Escape"), scroll (direction, or an element to bring into view), drag (ref onto to_ref), click_at (x, y in pixels, for a canvas or map), upload (files into a file input), goto (url), back, wait (seconds, at most 10). A box the page opens (alert, confirm, prompt) is dismissed unless dialog is "accept". Ask the user before a step that buys, sends, posts, uploads or deletes something; a step that pays or deletes waits for a person to approve it in the Kloakd dashboard.',
+        'One step in an open browser session, then a new look at the page. Name the element by ref (its number from the last look; numbers change with every look) or by selector (a CSS, text= or role= selector). Actions: click, hover, type (text typed key by key; optional submit and clear), fill (text set at once, for long text), select (value), press (key, e.g. "Enter", "Escape"), scroll (direction, or an element to bring into view), drag (ref onto to_ref, or onto to_selector for a drop zone that has no number), click_at (x, y in pixels, for a canvas or map), upload (files into a file input), pdf (print the page as a PDF, kept as a download of the session), goto (url), back, wait (seconds, at most 10). A box the page opens (alert, confirm, prompt) is dismissed unless dialog is "accept". Ask the user before a step that buys, sends, posts, uploads or deletes something; a step that pays or deletes waits for a person to approve it in the Kloakd dashboard.',
       inputSchema: {
         session_id: sessionField,
-        action: z.enum(['click', 'hover', 'type', 'fill', 'select', 'press', 'scroll', 'drag', 'click_at', 'upload', 'goto', 'back', 'wait']),
+        action: z.enum(['click', 'hover', 'type', 'fill', 'select', 'press', 'scroll', 'drag', 'click_at', 'upload', 'pdf', 'goto', 'back', 'wait']),
         ref: z.number().int().min(1).optional().describe("The element's number from the last look"),
         selector: z.string().max(500).optional().describe('Instead of ref: a selector (CSS, text=, xpath=, role=); the first element it matches'),
         text: z.string().max(100000).optional().describe('type: the text to type (at most 2,000 characters); fill: the text to set (at most 100,000)'),
@@ -333,6 +387,7 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
         key: z.string().max(40).optional().describe('press: the key, for example "Enter", "Tab", "Escape", "ArrowDown"'),
         direction: z.enum(['up', 'down']).optional().describe('scroll: up or down (default down)'),
         to_ref: z.number().int().min(1).optional().describe('drag: the number of the element to drop on'),
+        to_selector: z.string().max(500).optional().describe('drag: instead of to_ref, a selector for where to drop'),
         x: z.number().min(0).optional().describe('click_at: pixels from the left of the visible page'),
         y: z.number().min(0).optional().describe('click_at: pixels from the top of the visible page'),
         files: z
@@ -515,6 +570,84 @@ export function registerBrowserTools(server: McpServer, getClient: ClientFactory
             },
           ],
         };
+      }),
+  );
+
+  server.registerTool(
+    'kloakd_browser_sleep',
+    {
+      title: 'Put the browser to sleep',
+      description:
+        "Pause a browser session without losing its place: the browser is freed, its cookies, page storage and address are kept, and no minutes are used while it sleeps. Go on with kloakd_browser_wake (or any step). A session asleep longer than the plan allows is closed.",
+      inputSchema: { session_id: sessionField },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ session_id }) =>
+      call(getClient, session_id, async (t) => {
+        const { body } = await t.requestWithStatus<StepResult & { session?: SessionState }>('POST', path(session_id, '/sleep'));
+        if (body.ok === false) {
+          return { content: [{ type: 'text', text: `The session did not go to sleep: ${stepError(body.error)}.` }], isError: true };
+        }
+        const saved = body.session?.profile?.name;
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Browser session ${session_id} is asleep${saved ? ` (profile "${saved}" saved)` : ''}. No minutes are used while it sleeps. Call kloakd_browser_wake with this session_id to go on where it was.`,
+            },
+          ],
+          usage: true,
+        };
+      }),
+  );
+
+  server.registerTool(
+    'kloakd_browser_wake',
+    {
+      title: 'Wake the browser',
+      description: 'Wake a sleeping browser session where it was: the same address, still signed in. Returns the new look, or says it is still waking.',
+      inputSchema: { session_id: sessionField, screenshot: screenshotField },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ session_id, screenshot }) =>
+      call(getClient, session_id, async (t) => {
+        const { status, body } = await t.requestWithStatus<SessionState>('POST', path(session_id, '/wake'));
+        if (status === 202 || body.status === 'resuming') {
+          return { content: [{ type: 'text', text: stateText(session_id, { ...body, status: 'resuming' }) }] };
+        }
+        const r = await t.requestWithStatus<StepResult>('POST', path(session_id, '/actions'), { action: 'observe', screenshot });
+        return { content: lookContent(`Browser session ${session_id} is awake.`, r.body.page ?? body.page, DEFAULT_MAX_CHARS) };
+      }),
+  );
+
+  server.registerTool(
+    'kloakd_browser_profiles',
+    {
+      title: 'List saved browser profiles',
+      description:
+        "The account's saved browser profiles: each one's name, the last address it was at and when it was saved (never a cookie or password). Open a session with one by passing its name as profile to kloakd_browser_open.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async () =>
+      call(getClient, undefined, async (t) => {
+        const { body } = await t.requestWithStatus<{ profiles?: SavedProfile[] }>('GET', 'browser/profiles');
+        const list = body.profiles ?? [];
+        if (!list.length) {
+          return { content: [{ type: 'text', text: 'No saved browser profiles yet. Open a session with a new profile name to start one.' }] };
+        }
+        const when = (v: SavedProfile['saved_at']): string => {
+          const d = typeof v === 'number' ? new Date(v * 1000) : v ? new Date(v) : null;
+          return d && !Number.isNaN(d.getTime()) ? d.toISOString() : 'unknown time';
+        };
+        const lines = list.map(
+          (p) => `- ${p.name ?? '(no name)'}: saved ${when(p.saved_at)}, ${p.cookies ?? 0} cookies, ${p.origins ?? 0} sites' storage`,
+        );
+        // The last address is the website's text: marked as such.
+        const urls = list.filter((p) => p.last_url).map((p) => `${p.name}: ${p.last_url}`);
+        const content: CallToolResult['content'] = [{ type: 'text', text: `Saved browser profiles (${list.length}):\n${lines.join('\n')}` }];
+        if (urls.length) content.push({ type: 'text', text: untrusted('saved profiles', `Last address of each profile:\n${urls.join('\n')}`) });
+        return { content };
       }),
   );
 }
