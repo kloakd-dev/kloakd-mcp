@@ -37,12 +37,15 @@ A real browser on a Kloakd crawler that the agent drives one step at a time. Eac
 
 | Tool | What it does |
 | --- | --- |
-| `kloakd_browser_open` | Open a browser (optionally at a URL and in a country, with the user's own allowed or blocked sites and steps that wait for a person) and return the first look |
-| `kloakd_browser_act` | One step on an element by number or selector: click, hover, type, fill, select, press a key, scroll, drag, click at a point, upload files, go to a URL, back or wait; answers page boxes; reports downloads and new tabs; returns the new look. A step that pays or deletes waits for a person's approval in the dashboard |
+| `kloakd_browser_open` | Open a browser (optionally at a URL and in a country, with a saved profile so it starts signed in, the user's own allowed or blocked sites and steps that wait for a person) and return the first look |
+| `kloakd_browser_act` | One step on an element by number or selector: click, hover, type, fill, select, press a key, scroll, drag, click at a point, upload files, print the page as a PDF, go to a URL, back or wait; answers page boxes; reports downloads and new tabs; returns the new look. A step that pays or deletes waits for a person's approval in the dashboard |
 | `kloakd_browser_observe` | Look at the page again (optionally with a screenshot), or see whether the session is opening or has ended |
 | `kloakd_browser_close` | Close the session; it also closes by itself after its idle time |
 | `kloakd_browser_sign_in` | At a sign-in or code prompt, ask a person to sign in privately at app.kloakd.dev/browser-sessions; Kloakd types it into the page and the agent never sees the password or code |
 | `kloakd_browser_save_login` | Keep the session's sign-in (cookies, never a password) as a saved login for later sessions and fetches |
+| `kloakd_browser_sleep` | Pause a session without losing its place; no minutes are used while it sleeps |
+| `kloakd_browser_wake` | Wake a sleeping session where it was, still signed in |
+| `kloakd_browser_profiles` | List the account's saved browser profiles (names and last address, never a cookie) |
 
 ## Get an API key
 

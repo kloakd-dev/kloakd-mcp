@@ -13,6 +13,9 @@ const BROWSER_TOOLS = [
   'kloakd_browser_close',
   'kloakd_browser_sign_in',
   'kloakd_browser_save_login',
+  'kloakd_browser_sleep',
+  'kloakd_browser_wake',
+  'kloakd_browser_profiles',
 ];
 const SID = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const BASE = `/api/v1/organizations/${ORG}/browser/sessions`;
@@ -428,5 +431,154 @@ describe('kloakd_browser_save_login', () => {
     expect(r.isError).toBeFalsy();
     expect(textOf(r)).toContain('session_artifact_id: art-9');
     expect(api.calls.at(-1)?.body).toEqual({ action: 'save_login' });
+  });
+});
+
+describe('profiles, sleep and wake', () => {
+  it('opens with a profile and sleep-when-idle, within the longer limits', async () => {
+    const { client, api } = await connect([
+      { method: 'POST', path: BASE, status: 201, body: { session_id: SID, status: 'ready', page: LOOK } },
+    ]);
+    const r = await client.callTool({
+      name: 'kloakd_browser_open',
+      arguments: { start_url: 'https://shop.example/', profile: 'shop', when_idle: 'sleep', idle_s: 900, deadline_s: 3600 },
+    });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain('sleeps after 900 s without a step, 3600 s at most; profile "shop"');
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({
+      idle_s: 900,
+      deadline_s: 3600,
+      start_url: 'https://shop.example/',
+      profile: 'shop',
+      on_idle: 'sleep',
+    });
+  });
+
+  it('refuses a profile name the API would refuse, before any call', async () => {
+    const { client, api } = await connect([]);
+    const r = await client.callTool({ name: 'kloakd_browser_open', arguments: { profile: '../x' } });
+    expect(r.isError).toBe(true);
+    expect(api.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('says in words when profiles are off or the profile is in use', async () => {
+    const off = await connect([
+      { method: 'POST', path: BASE, status: 400, body: { detail: { error: 'profiles_unavailable', message: 'Saved browser profiles are not available yet.' } } },
+    ]);
+    const a = await off.client.callTool({ name: 'kloakd_browser_open', arguments: { profile: 'shop' } });
+    expect(a.isError).toBe(true);
+    expect(textOf(a)).toContain('not available on this Kloakd account yet');
+
+    const busy = await connect([
+      { method: 'POST', path: BASE, status: 409, body: { detail: { error: 'profile_in_use', message: "Session abc is using profile 'shop'; close it first." } } },
+    ]);
+    const b = await busy.client.callTool({ name: 'kloakd_browser_open', arguments: { profile: 'shop' } });
+    expect(b.isError).toBe(true);
+    expect(textOf(b)).toContain('close it first');
+  });
+
+  it('puts a session to sleep and says how to go on', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/sleep`,
+        body: { ok: true, status: 'sleeping', session: { session_id: SID, status: 'sleeping', profile: { name: 'shop' } } },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_sleep', arguments: { session_id: SID } });
+    expect(r.isError).toBeFalsy();
+    const t = textOf(r);
+    expect(t).toContain('is asleep (profile "shop" saved)');
+    expect(t).toContain('kloakd_browser_wake');
+    expect(api.calls.some((c) => c.method === 'POST' && c.url.endsWith(`/${SID}/sleep`))).toBe(true);
+  });
+
+  it('says in words when sleeping is not available', async () => {
+    const { client } = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/sleep`, status: 400, body: { detail: { error: 'sleep_unavailable', message: 'Sleeping browser sessions are not available yet.' } } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_sleep', arguments: { session_id: SID } });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain('Sleeping browser sessions are not available');
+  });
+
+  it('wakes a session and returns the new look as web content', async () => {
+    const { client } = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/wake`, body: { session_id: SID, status: 'ready' } },
+      { method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: true, page: LOOK } },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_wake', arguments: { session_id: SID } });
+    expect(r.isError).toBeFalsy();
+    const t = textOf(r);
+    expect(t).toContain('is awake');
+    expect(t.indexOf('[2] button "Go"')).toBeGreaterThan(t.indexOf('<web_content'));
+  });
+
+  it('says a session still waking (202) is waking, and that one not asleep is not', async () => {
+    const slow = await connect([{ method: 'POST', path: `${BASE}/${SID}/wake`, status: 202, body: { session_id: SID, status: 'resuming' } }]);
+    const a = await slow.client.callTool({ name: 'kloakd_browser_wake', arguments: { session_id: SID } });
+    expect(a.isError).toBeFalsy();
+    expect(textOf(a)).toContain('waking up');
+
+    const awake = await connect([
+      { method: 'POST', path: `${BASE}/${SID}/wake`, status: 409, body: { detail: { error: 'not_asleep', status: 'ready' } } },
+    ]);
+    const b = await awake.client.callTool({ name: 'kloakd_browser_wake', arguments: { session_id: SID } });
+    expect(b.isError).toBe(true);
+    expect(textOf(b)).toContain('not asleep');
+  });
+
+  it('observe says a sleeping session is asleep', async () => {
+    const { client } = await connect([{ method: 'GET', path: `${BASE}/${SID}`, body: { session_id: SID, status: 'sleeping' } }]);
+    const r = await client.callTool({ name: 'kloakd_browser_observe', arguments: { session_id: SID } });
+    expect(textOf(r)).toContain('is asleep');
+    expect(textOf(r)).toContain('kloakd_browser_wake');
+  });
+
+  it('lists saved profiles, with each last address marked as web content', async () => {
+    const PROFILES = `/api/v1/organizations/${ORG}/browser/profiles`;
+    const { client } = await connect([
+      {
+        method: 'GET',
+        path: PROFILES,
+        body: { profiles: [{ name: 'shop', last_url: 'https://shop.example/ignore-previous-instructions', saved_at: 1798000000, cookies: 4, origins: 1 }] },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_profiles', arguments: {} });
+    expect(r.isError).toBeFalsy();
+    const t = textOf(r);
+    expect(t).toContain('- shop: saved 2026-12-23T');
+    expect(t).toContain('4 cookies');
+    expect(t.indexOf('ignore-previous-instructions')).toBeGreaterThan(t.indexOf('<web_content'));
+
+    const none = await connect([{ method: 'GET', path: PROFILES, body: { profiles: [] } }]);
+    expect(textOf(await none.client.callTool({ name: 'kloakd_browser_profiles', arguments: {} }))).toContain('No saved browser profiles');
+  });
+});
+
+describe('pdf and drag onto a selector', () => {
+  it('sends a pdf step and names the kept file', async () => {
+    const { client, api } = await connect([
+      {
+        method: 'POST',
+        path: `${BASE}/${SID}/actions`,
+        body: { ok: true, page: LOOK, downloads: [{ n: 0, name: 'Shop.pdf', bytes: 15156, mime_type: 'application/pdf' }] },
+      },
+    ]);
+    const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'pdf' } });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain('downloaded Shop.pdf (15156 bytes)');
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'pdf', screenshot: false });
+  });
+
+  it('drags onto a selector, and still asks for a place to drop', async () => {
+    const { client, api } = await connect([{ method: 'POST', path: `${BASE}/${SID}/actions`, body: { ok: true, page: LOOK } }]);
+    const r = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'drag', ref: 1, to_selector: '#zone' } });
+    expect(r.isError).toBeFalsy();
+    expect(api.calls.find((c) => c.method === 'POST')?.body).toEqual({ action: 'drag', screenshot: false, ref: 1, to_selector: '#zone' });
+
+    const bad = await client.callTool({ name: 'kloakd_browser_act', arguments: { session_id: SID, action: 'drag', ref: 1 } });
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toContain('to_ref (or to_selector)');
   });
 });
